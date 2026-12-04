@@ -19,6 +19,8 @@ window.__ModuleLoader__.load({
     const TOGGLE_API = '/api/fxiaoke/tenant-toggle'
 
     const S = {
+      // 面板本身是 flex 列容器（overflow hidden），内容变长后必须有自个子滚动区，否则会被裁掉看不到下面的表单。
+      scroll: { flex: '1 1 0%', minHeight: 0, height: '100%', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box' },
       page: { padding: '32px 40px', maxWidth: 760, margin: '0 auto', fontFamily: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif' },
       h1: { fontSize: 22, fontWeight: 600, margin: '0 0 6px', color: 'var(--dsh-fg, #1f2328)' },
       sub: { color: 'var(--dsh-fg-secondary, #8a8f98)', fontSize: 13, margin: '0 0 24px', lineHeight: 1.6 },
@@ -226,7 +228,8 @@ window.__ModuleLoader__.load({
             return h('span', { style: { ...S.state, color: '#b45309' } }, '未登录')
           }
 
-          return h('div', { style: S.page },
+          return h('div', { style: S.scroll },
+            h('div', { style: S.page },
             h('h1', { style: S.h1 }, '纷享销客客户项目'),
             h('p', { style: S.sub }, '填写并保存客户企业的 EA 与 SaaS 域名；点「授权登录」完成一次设备授权后，AI 工具即可对该客户项目执行 ShareDev 的查看、新建与编辑操作。同一客户的正式与沙盒请各建一条并填上环境标签（正式 / 沙盒），之后对 AI 说「查沙盒」即可命中对应环境。暂时不用时点「停止使用」，配置与登录态都会保留，随时可恢复。'),
             loaded && tenants.length === 0
@@ -306,6 +309,7 @@ window.__ModuleLoader__.load({
                 }, '保存'),
                 msg ? h('span', { style: isErr ? S.err : S.ok }, msg) : null,
               ),
+            ),
             ),
           )
         }
