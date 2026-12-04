@@ -12,8 +12,8 @@
 
 | 工具 | 作用 |
 | --- | --- |
-| `fxiaoke_tenant_list` | 列出已配置的客户项目（多租户）。 |
-| `fxiaoke_tenant_add` | 添加/更新一个客户项目（名称 + 企业 EA + SaaS 域名 + ShareDev 工作区）。 |
+| `fxiaoke_tenant_list` | 列出已配置的客户项目（多租户），并标注「使用中 / 已停止使用」。 |
+| `fxiaoke_tenant_add` | 添加/更新一个客户项目（名称 + 环境标签 + 企业 EA + SaaS 域名 + ShareDev 工作区）；`enabled: false` 即停止使用。 |
 | `fxiaoke_sharedev` | 在指定客户项目工作区运行任意 ShareDev CLI 命令。 |
 | `fxiaoke_auth_status` | 查看 ShareDev 登录状态（`sharedev auth status` 输出 + 本插件进行中的设备授权）。 |
 | `fxiaoke_selfcheck` | 自检：本机 `/api/fxiaoke/*` 路由是否注册、页面读写链路是否通。 |
@@ -47,10 +47,40 @@
 - 需要完全不依赖个人登录时，可用**企业自建应用证书**：`sharedev init --yes -e <EA> -d <域名> -c <证书>`（或 `sharedev config -c`），
   走 `loginMethod: certificate` 通道；代价是 operation-center 的 `*-new` 命令只在设备登录（web）模式下启用。
 
+## 停止使用 / 恢复使用
+
+- 客户项目带 `enabled` 状态。点「停止使用」后：**配置、工作区工程与登录会话全部保留**，但
+  - AI 的 `fxiaoke_sharedev` 调用会被拒绝（提示先在侧边栏恢复），
+  - 令牌保活巡检跳过它（不再自动续期），
+  - 侧边栏卡片变灰并标注「已停止使用」，只保留「恢复使用 / 编辑 / 删除」。
+- 编辑表单或 `fxiaoke_tenant_add` 不带 `enabled` 时**沿用原状态**，改域名不会把停用的客户悄悄重新启用。
+- 「停止使用」与「删除」的区别：删除只移除清单条目，不会删磁盘上的 ShareDev 工程；停止使用则连清单都保留，随时一键恢复。
+
+## 环境标签（正式 / 沙盒）
+
+同一客户的正式与沙盒是两个独立租户（两个企业 EA、两套登录会话），但常放在同一个工作区目录下。列表里它们的名字往往只差一个后缀，靠记名字容易错。
+
+- 给每个客户项目填一个「环境」标签，例如 `正式`、`沙盒`、`UAT`。
+- 之后对 AI 说「查沙盒」「看正式环境的审批流」，`fxiaoke_sharedev` 的 `tenant` 参数直接传 `沙盒` / `正式` 即可命中，不必背项目名。
+- 匹配优先级：项目名精确 > 环境标签精确 > 名称/标签包含。例如客户 A 两条分别叫「示例客户」和「示例客户-沙盒」，`tenant="示例客户"` 会精确命中前者，不会误配到沙盒那条（精确名优先）。
+- 同一标签命中多条时会报错并列出候选，要求用完整名称或把标签区分开。
+- **配置了多个客户项目时不再「默认第一个」**：不传 `tenant` 直接报错列出全部候选，避免正式/沙盒混在一起时查错环境。只配了一个客户时依旧可以省略。
+
+## 一个工作区放多个客户
+
+- ShareDev 只认「当前目录或上层目录」里的 `.sharedev/`，而会话是**单文件** `.sharedev/session.json`，所以**同一个目录只能有一个登录会话**。
+- 因此插件按 EA 分目录：`<工作区>/<企业EA>/.sharedev/{settings.json,session.json}`。两个客户共用同一个工作区目录时，
+  各自落在自己的 EA 子目录里，会话互不覆盖，可以同时登录、同时被 AI 使用。
+- 所以准确的说法是：**「工作区」字段可以填同一个目录，真正不能相同的是每个客户的「工程目录」**（即那个含 `.sharedev/` 的目录）。
+- 解析规则：`<工作区>/.sharedev` 存在 → 直接用工作区本身；否则用 `<工作区>/<EA>`（给了 EA 就只认这个目录，不存在则让 `sharedev init` 在其中新建，绝不退回到「工作区下唯一那个工程」，以免把还没初始化的正式环境错配到沙盒工程上）；只有未填 EA 时才退化为「工作区下唯一含 `.sharedev` 的子目录」。
+- 例外：如果直接在工作区根目录跑过 `sharedev init`（根上已有 `.sharedev/`），所有客户都会落到根目录 → 冲突。
+  插件会把这种情况标出来并拦下：侧边栏卡片显示「工程目录：…」红字提示"与「X」解析到同一个工程目录"，
+  `fxiaoke_sharedev` / 授权登录 / 续期 都会报错要求先分开（换个工作区，或删掉根上的 `.sharedev` 让插件按 EA 分目录）。
+- 注意 `~/.sharecrm-cli` 是 CLI 的全局身份（cliId/锁文件），属于机器级而非租户级；租户凭证与令牌都以工作区会话为准。
 ## 数据存放
 
 - 客户项目清单：`~/.dsh/fxiaoke-sharedev/tenants.json`（未填工作区时自动分配到该目录下的 `workspaces/<项目名>`）。
-- 页面通过本机路由读写：`GET/POST /api/fxiaoke/tenants`、`POST /api/fxiaoke/login`、`GET /api/fxiaoke/login-status`、`POST /api/fxiaoke/refresh`（由插件的 `connection.fetch` 注册）。
+- 页面通过本机路由读写：`GET/POST /api/fxiaoke/tenants`、`POST /api/fxiaoke/tenant-toggle`、`POST /api/fxiaoke/login`、`GET /api/fxiaoke/login-status`、`POST /api/fxiaoke/refresh`（由插件的 `connection.fetch` 注册）。
 - 不走 profile 的 `cordis.patch.yml`：当前 Desktop 运行时重建 profile patch 会失败（`profile reload requires the root Include entry`），因此插件的配置写入一律改走独立文件。
 
 ## 安全约定

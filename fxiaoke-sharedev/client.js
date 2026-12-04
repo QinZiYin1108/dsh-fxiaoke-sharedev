@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
     const LOGIN_API = '/api/fxiaoke/login'
     const STATUS_API = '/api/fxiaoke/login-status'
     const REFRESH_API = '/api/fxiaoke/refresh'
+    const TOGGLE_API = '/api/fxiaoke/tenant-toggle'
 
     const S = {
       page: { padding: '32px 40px', maxWidth: 760, margin: '0 auto', fontFamily: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif' },
@@ -40,6 +41,10 @@ window.__ModuleLoader__.load({
       code: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 15, fontWeight: 600, letterSpacing: 1, color: '#15803d' },
       link: { color: '#2563eb', wordBreak: 'break-all' },
       state: { fontSize: 12, marginLeft: 6 },
+      badgeOff: { display: 'inline-block', marginLeft: 8, padding: '1px 8px', borderRadius: 999, background: '#f3f4f6', color: '#6b7280', fontSize: 12, fontWeight: 500, verticalAlign: 'middle' },
+      badgeOn: { display: 'inline-block', marginLeft: 8, padding: '1px 8px', borderRadius: 999, background: '#ecfdf5', color: '#15803d', fontSize: 12, fontWeight: 500, verticalAlign: 'middle' },
+      btnWarn: { border: '1px solid #fde68a', background: '#fff', color: '#b45309', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12 },
+      badgeEnv: { display: 'inline-block', marginLeft: 8, padding: '1px 8px', borderRadius: 999, background: '#eef2ff', color: '#4338ca', fontSize: 12, fontWeight: 500, verticalAlign: 'middle' },
     }
 
     function FxiaokeIcon(props) {
@@ -81,6 +86,7 @@ window.__ModuleLoader__.load({
           const [tenants, setTenants] = useState([])
           const [loaded, setLoaded] = useState(false)
           const [name, setName] = useState('')
+          const [env, setEnv] = useState('')
           const [ea, setEa] = useState('')
           const [domain, setDomain] = useState('')
           const [workspace, setWorkspace] = useState('')
@@ -130,13 +136,14 @@ window.__ModuleLoader__.load({
             if (!name.trim()) { feedback('请填写客户项目名', true); return }
             if (!ea.trim()) { feedback('请填写企业 EA', true); return }
             if (!domain.trim()) { feedback('请填写 SaaS 域名', true); return }
-            const tenant = { name: name.trim(), ea: ea.trim(), domain: domain.trim(), workspace: workspace.trim() }
-            const next = tenants.map((t) => ({ name: t.name, ea: t.ea, domain: t.domain, workspace: t.workspace }))
+            const tenant = { name: name.trim(), env: env.trim(), ea: ea.trim(), domain: domain.trim(), workspace: workspace.trim() }
+            const next = tenants.map((t) => ({ name: t.name, env: t.env, ea: t.ea, domain: t.domain, workspace: t.workspace, enabled: t.enabled !== false }))
             const idx = next.findIndex((t) => t.name === tenant.name)
-            if (idx >= 0) next[idx] = tenant
+            // 编辑已停用的客户时保留"已停止使用"状态，不要因为改了个域名就把它重新启用。
+            if (idx >= 0) next[idx] = Object.assign({}, tenant, { enabled: next[idx].enabled })
             else next.push(tenant)
             persist(next, '已保存「' + tenant.name + '」', () => {
-              setName(''); setEa(''); setDomain(''); setWorkspace('')
+              setName(''); setEnv(''); setEa(''); setDomain(''); setWorkspace('')
             })
           }
 
@@ -144,8 +151,18 @@ window.__ModuleLoader__.load({
             persist(tenants.filter((t) => t.name !== n), '已删除「' + n + '」')
           }
 
+          // 停止/恢复使用：不动配置也不动登录态，只切换"AI 是否还能用它"。
+          const toggle = (t) => {
+            const enabled = t.enabled === false
+            setBusy(true)
+            callApi(TOGGLE_API, { method: 'POST', body: JSON.stringify({ name: t.name, enabled }) }).then((r) => {
+              setTenants(Array.isArray(r.tenants) ? r.tenants : tenants)
+              feedback((enabled ? '已恢复使用「' : '已停止使用「') + t.name + '」', false)
+            }, (e) => feedback('操作失败：' + e.message, true)).then(() => setBusy(false))
+          }
+
           const edit = (t) => {
-            setName(t.name || ''); setEa(t.ea || ''); setDomain(t.domain || ''); setWorkspace(t.workspace || '')
+            setName(t.name || ''); setEnv(t.env || ''); setEa(t.ea || ''); setDomain(t.domain || ''); setWorkspace(t.workspace || '')
             if (window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' })
           }
 
@@ -211,23 +228,42 @@ window.__ModuleLoader__.load({
 
           return h('div', { style: S.page },
             h('h1', { style: S.h1 }, '纷享销客客户项目'),
-            h('p', { style: S.sub }, '填写并保存测试客户企业的 EA 与 SaaS 域名；点「授权登录」完成一次设备授权后，AI 工具即可对该客户项目执行 ShareDev 的查看、新建与编辑操作。'),
+            h('p', { style: S.sub }, '填写并保存客户企业的 EA 与 SaaS 域名；点「授权登录」完成一次设备授权后，AI 工具即可对该客户项目执行 ShareDev 的查看、新建与编辑操作。同一客户的正式与沙盒请各建一条并填上环境标签（正式 / 沙盒），之后对 AI 说「查沙盒」即可命中对应环境。暂时不用时点「停止使用」，配置与登录态都会保留，随时可恢复。'),
             loaded && tenants.length === 0
               ? h('div', { style: S.empty }, '（尚未配置任何客户项目）')
-              : tenants.map((t) => h('div', { key: t.name, style: S.card },
+              : tenants.map((t) => h('div', { key: t.name, style: t.enabled === false ? Object.assign({}, S.card, { opacity: 0.72, background: 'var(--dsh-bg-subtle, #fafafa)' }) : S.card },
                   h('div', { style: S.row },
                     h('div', null,
-                      h('div', { style: S.name }, t.name),
+                      h('div', { style: S.name },
+                        t.name,
+                        t.env ? h('span', { style: S.badgeEnv }, t.env) : null,
+                        h('span', { style: t.enabled === false ? S.badgeOff : S.badgeOn }, t.enabled === false ? '已停止使用' : '使用中'),
+                      ),
                       h('div', { style: S.meta },
+                        t.env ? '环境：' + t.env : null, t.env ? h('br') : null,
                         'EA：' + (t.ea || '—'), h('br'),
                         '域名：' + (t.domain || '—'), h('br'),
                         '工作区：' + (t.workspace || '—'), h('br'),
-                        loginStatusText(t),
+                        t.projectDir ? h('span', null, '工程目录：' + t.projectDir, h('br')) : null,
+                        t.enabled === false
+                          ? h('span', { style: { ...S.state, color: '#6b7280' } }, 'AI 不会调用该客户项目，也不再续期令牌')
+                          : loginStatusText(t),
+                        t.sharedWith && t.sharedWith.length > 0
+                          ? h('div', { style: { marginTop: 6, color: '#b45309', fontSize: 12 } },
+                              '⚠ 与「' + t.sharedWith.join('、') + '」解析到同一个工程目录，会话会互相覆盖；请给其中一个换工作区，或删掉工作区根上的 .sharedev')
+                          : null,
                       ),
                     ),
                     h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                      h('button', { type: 'button', style: S.btnLogin, onClick: () => startLogin(t) }, '授权登录'),
-                      h('button', { type: 'button', style: S.btnEdit, onClick: () => renew(t) }, '立即续期'),
+                      t.enabled === false
+                        ? h('button', { type: 'button', style: S.btnLogin, disabled: busy, onClick: () => toggle(t) }, '恢复使用')
+                        : h('button', { type: 'button', style: S.btnWarn, disabled: busy, onClick: () => toggle(t) }, '停止使用'),
+                      t.enabled === false
+                        ? null
+                        : h('button', { type: 'button', style: S.btnLogin, onClick: () => startLogin(t) }, '授权登录'),
+                      t.enabled === false
+                        ? null
+                        : h('button', { type: 'button', style: S.btnEdit, onClick: () => renew(t) }, '立即续期'),
                       h('button', { type: 'button', style: S.btnEdit, onClick: () => edit(t) }, '编辑'),
                       h('button', { type: 'button', style: S.btn, onClick: () => remove(t.name) }, '删除'),
                     ),
@@ -249,7 +285,10 @@ window.__ModuleLoader__.load({
             h('form', { style: S.form, onSubmit: save },
               h('div', null,
                 h('label', { style: S.label }, '客户项目名（唯一标识）*'),
-                h('input', { style: S.input, value: name, onChange: (e) => setName(e.target.value), placeholder: '例如：我的客户-沙箱' }),
+                h('input', { style: S.input, value: name, onChange: (e) => setName(e.target.value), placeholder: '例如：我的客户-沙盒' }),
+                h('label', { style: S.label }, '环境（可选，建议填）'),
+                h('input', { style: S.input, value: env, onChange: (e) => setEnv(e.target.value), placeholder: '例如：正式 / 沙盒' }),
+                h('div', { style: S.hint }, '同一客户的正式与沙盒各建一条、打上不同环境标签；之后对 AI 说「查沙盒」就能直接命中，不用记项目名。'),
                 h('label', { style: S.label }, '企业 EA *'),
                 h('input', { style: S.input, value: ea, onChange: (e) => setEa(e.target.value), placeholder: '例如：123456_sandbox' }),
                 h('div', { style: S.hint }, '企业后台「系统管理 → 管理首页」顶部「企业账号」即企业 EA。'),
@@ -258,6 +297,7 @@ window.__ModuleLoader__.load({
                 h('div', { style: S.hint }, '必须带 https:// 前缀；授权页地址会由它自动推导。'),
                 h('label', { style: S.label }, 'ShareDev 工作区目录（可选）'),
                 h('input', { style: S.input, value: workspace, onChange: (e) => setWorkspace(e.target.value), placeholder: '留空则自动分配到插件数据目录' }),
+                h('div', { style: S.hint }, '一个工作区可以同时放多个客户：每个客户各占 <工作区>/<企业EA> 子目录、各自持有登录会话，互不覆盖。'),
               ),
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 } },
                 h('button', {
