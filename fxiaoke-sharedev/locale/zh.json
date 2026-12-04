@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "纷享销客 ShareDev",
+    "description": "通过 ShareDev CLI 查看与编辑纷享销客客户项目：对象、字段、布局、规则、APL 代码与工作流定义。",
+    "detail": "docs/DETAIL.md"
+  }
+}

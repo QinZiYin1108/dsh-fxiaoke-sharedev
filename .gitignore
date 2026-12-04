@@ -1,0 +1,28 @@
+# 依赖
+node_modules/
+.npm-cache/
+
+# 本机运行时残留
+.tmp-home-exec/
+.tmp-*.mjs
+*.log
+
+# 每个客户工作区里的登录会话（accessToken / refreshToken，绝不入库）
+.sharedev/
+session.json
+
+# 本机诊断脚本（不随仓库发布）
+/asar-grep.cjs
+/asar-list.cjs
+/probe-login.mjs
+/verify.mjs
+/verify-apply.mjs
+/verify-config.mjs
+/verify-exec.mjs
+/verify-tools.mjs
+/verify-volatile.mjs
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini

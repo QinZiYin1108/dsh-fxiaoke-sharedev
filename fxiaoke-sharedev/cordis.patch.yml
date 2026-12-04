@@ -1,0 +1,5 @@
+- insert:
+    - id: fxiaoke-sharedev
+      name: '@local/fxiaoke-sharedev'
+      config:
+        tenants: []

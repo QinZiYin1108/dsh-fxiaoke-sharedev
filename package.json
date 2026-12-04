@@ -1,0 +1,9 @@
+{
+  "name": "fxiaoke-sharedev-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "纷享销客自动化插件的工作区（承载 fxiaoke-sharedev bundle 与 sharedev CLI 依赖）",
+  "dependencies": {
+    "@share-crm/sharedev-cli": "0.0.5-rc.11"
+  }
+}

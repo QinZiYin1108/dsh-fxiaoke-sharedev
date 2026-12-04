@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Fxiaoke ShareDev",
+    "description": "Inspect and edit Fxiaoke customer projects: objects, fields, layouts, rules, APL code, and workflow definitions via the ShareDev CLI.",
+    "detail": "docs/DETAIL.md"
+  }
+}
