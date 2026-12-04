@@ -173,7 +173,13 @@ function resolveTenant(name) {
 const API_PATH = '/api/fxiaoke/tenants'
 const LOGIN_PATH = '/api/fxiaoke/login'
 const LOGIN_STATUS_PATH = '/api/fxiaoke/login-status'
+const REFRESH_PATH = '/api/fxiaoke/refresh'
 const MAX_BODY = 1_000_000
+
+// accessToken 只有 2 小时（服务端固定 expiresIn=7200），但 refreshToken 可以无限次续期：
+// 这里做「提前 30 分钟续期 + 每 20 分钟巡检」的保活，AI 调用与页面都不需要人工重登。
+const REFRESH_AHEAD_MS = 30 * 60 * 1000
+const KEEPALIVE_INTERVAL_MS = 20 * 60 * 1000
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -197,6 +203,16 @@ async function handleApi(request) {
       clearedStaleLock: started.clearedLock,
     })
   }
+  if (url.pathname === REFRESH_PATH) {
+    if (request.method !== 'POST') return jsonResponse({ error: 'method not allowed' }, 405)
+    const body = await readJsonBody(request)
+    if (body.error) return body.error
+    const tenant = resolveTenant(body.value?.tenant)
+    const projectDir = tenant ? resolveProjectDir(tenant.workspace) : __dirname
+    const result = await refreshWorkspaceSession(projectDir)
+    bootLog(`refresh: tenant=${tenant ? tenant.name : '(default)'} ok=${result.ok} ${result.reason ?? ''}`)
+    return jsonResponse({ tenant: tenant ? tenant.name : '(default)', ...result, session: readSessionState(projectDir) }, result.ok ? 200 : 500)
+  }
   if (url.pathname === LOGIN_STATUS_PATH) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return jsonResponse({ error: 'method not allowed' }, 405)
     const name = url.searchParams.get('tenant') || ''
@@ -210,6 +226,7 @@ async function handleApi(request) {
       pendingCode: rec?.userCode ?? '',
       pendingStatus: rec?.status ?? '',
       pendingError: rec?.error ?? '',
+      autoRefresh: { enabled: true, keepaliveMinutes: KEEPALIVE_INTERVAL_MS / 60000, refreshAheadMinutes: REFRESH_AHEAD_MS / 60000 },
       session: readSessionState(projectDir),
     })
   }
@@ -324,6 +341,76 @@ function readSessionState(projectDir) {
   }
 }
 
+// 用 refreshToken 换新 accessToken 并原子回写工作区会话（与 sharedev CLI 的续期行为一致）。
+async function refreshWorkspaceSession(projectDir) {
+  const file = path.join(projectDir, '.sharedev', 'session.json')
+  if (!existsSync(file)) return { ok: false, reason: 'no_session' }
+  let session
+  try {
+    session = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return { ok: false, reason: 'session_unreadable' }
+  }
+  if (typeof session.refreshToken !== 'string' || session.refreshToken === '' || !session.appId || !session.apiUrl) {
+    return { ok: false, reason: 'no_refresh_token' }
+  }
+  try {
+    const base = new URL(session.apiUrl).origin + '/'
+    const response = await fetch(new URL('oauth2.0/token', base), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ appId: session.appId, grantType: 'refresh_token', refreshToken: session.refreshToken }),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok || payload.errorCode !== 0 || !payload.accessToken || typeof payload.expiresIn !== 'number' || payload.expiresIn <= 0) {
+      return { ok: false, reason: 'refresh_failed', detail: payload?.errorMessage ?? `HTTP ${response.status}` }
+    }
+    const next = {
+      ...session,
+      accessToken: payload.accessToken,
+      // OAuth 续期允许不回发 refreshToken：沿用旧值即可无限续期。
+      refreshToken: payload.refreshToken || session.refreshToken,
+      tokenExpireAt: Date.now() + payload.expiresIn * 1000,
+    }
+    const tmp = file + '.tmp'
+    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
+    renameSync(tmp, file)
+    return {
+      ok: true,
+      // 服务端在同一有效期内会回发同一枚 accessToken，此时剩余时间不变，不算真正续期。
+      unchanged: payload.accessToken === session.accessToken,
+      expiresInSec: payload.expiresIn,
+      expireAt: new Date(next.tokenExpireAt).toISOString(),
+      remainMinutes: Math.max(0, Math.round((next.tokenExpireAt - Date.now()) / 60000)),
+    }
+  } catch (error) {
+    return { ok: false, reason: 'network_error', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+// 巡检：任何会话剩余有效期不足 REFRESH_AHEAD_MS 就主动续期，避免 AI 调用或页面落在过期窗口里。
+async function keepAliveSweep() {
+  let tenants = []
+  try {
+    tenants = readTenants()
+  } catch {
+    return
+  }
+  for (const tenant of tenants) {
+    try {
+      const projectDir = resolveProjectDir(tenant.workspace)
+      const state = readSessionState(projectDir)
+      if (!state.loggedIn) continue
+      const remain = state.expireAt ? Date.parse(state.expireAt) - Date.now() : 0
+      if (remain > REFRESH_AHEAD_MS) continue
+      const result = await refreshWorkspaceSession(projectDir)
+      bootLog(`keepalive: tenant=${tenant.name} ok=${result.ok} ${result.ok ? result.expireAt : result.reason ?? ''}`)
+    } catch (error) {
+      bootLog(`keepalive: tenant=${tenant.name} error ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+}
+
 async function startDeviceLogin(tenant) {
   const flow = loadDeviceFlow()
   const clearedLock = clearStaleLock()
@@ -373,6 +460,7 @@ export function apply(ctx) {
     { path: API_PATH, methods: ['GET', 'POST'] },
     { path: LOGIN_PATH, methods: ['POST'] },
     { path: LOGIN_STATUS_PATH, methods: ['GET'] },
+    { path: REFRESH_PATH, methods: ['POST'] },
   ]
   let routeReady = false
   const registerRoute = (connection) => {
@@ -421,6 +509,19 @@ export function apply(ctx) {
       bootLog('route: inject failed ' + String(error))
     }
   }
+
+  // —— 令牌保活：每 20 分钟巡检一次，剩余不足 30 分钟的会话自动续期 ——
+  ctx.effect(() => {
+    const timer = setInterval(() => { void keepAliveSweep() }, KEEPALIVE_INTERVAL_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    // 启动后稍等片刻再扫一轮，避免和 DSH 启动抢资源。
+    const first = setTimeout(() => { void keepAliveSweep() }, 15_000)
+    if (typeof first.unref === 'function') first.unref()
+    return () => {
+      clearInterval(timer)
+      clearTimeout(first)
+    }
+  })
 
   // —— 列出客户项目 ——
   ctx.tools.register(defineTool({

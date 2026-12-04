@@ -4,6 +4,7 @@ node_modules/
 
 # 本机运行时残留
 .tmp-home-exec/
+.tmp-home-*/
 .tmp-*.mjs
 *.log
 
@@ -21,6 +22,8 @@ session.json
 /verify-exec.mjs
 /verify-tools.mjs
 /verify-volatile.mjs
+/verify-refresh-live.mjs
+/refresh-session.cjs
 
 # 系统
 .DS_Store

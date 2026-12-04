@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
     const API = '/api/fxiaoke/tenants'
     const LOGIN_API = '/api/fxiaoke/login'
     const STATUS_API = '/api/fxiaoke/login-status'
+    const REFRESH_API = '/api/fxiaoke/refresh'
 
     const S = {
       page: { padding: '32px 40px', maxWidth: 760, margin: '0 auto', fontFamily: 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif' },
@@ -171,6 +172,18 @@ window.__ModuleLoader__.load({
             timers.current.push(t)
           }
 
+          // 手动续期：用 refreshToken 换一张 2 小时的新令牌，结果直接回写到工作区会话。
+          const renew = (t) => {
+            feedback('续期中…', false)
+            callApi(REFRESH_API, { method: 'POST', body: JSON.stringify({ tenant: t.name }) }).then((r) => {
+              setSessions((prev) => Object.assign({}, prev, { [t.name]: { session: r.session } }))
+              const when = r.expireAt ? new Date(r.expireAt).toLocaleString('zh-CN') : ''
+              feedback(r.unchanged
+                ? '令牌仍在有效期内（剩余约 ' + (r.remainMinutes ?? '?') + ' 分钟），无需续期'
+                : '已续期到 ' + (when || '新令牌'), false)
+            }, (e) => feedback('续期失败：' + e.message, true))
+          }
+
           const startLogin = (t) => {
             clearTimers()
             setLogin({ tenant: t.name, url: '', code: '', pending: true, done: false, error: '' })
@@ -186,9 +199,11 @@ window.__ModuleLoader__.load({
             const st = sessions[t.name]
             if (!st) return h('span', { style: S.state }, '状态读取中…')
             if (st.session && st.session.loggedIn) {
+              const who = '用户 ' + (st.session.userId || '?')
+              const when = st.session.expireAt ? new Date(st.session.expireAt).toLocaleString('zh-CN') : ''
               return h('span', { style: { ...S.state, color: st.session.expired ? '#b45309' : '#15803d' } },
-                (st.session.expired ? '已登录（令牌已过期，CLI 会自动续期）' : '已登录')
-                + '（用户 ' + (st.session.userId || '?') + (st.session.expireAt ? '，令牌到期 ' + new Date(st.session.expireAt).toLocaleString('zh-CN') : '') + '）')
+                (st.session.expired ? '已登录（令牌已过期，调用时自动续期）' : '已登录') +
+                  '（' + who + (when ? ' · 令牌到期 ' + when + ' · 到期前自动续期' : '') + '）')
             }
             if (st.pending) return h('span', { style: { ...S.state, color: '#b45309' } }, '等待浏览器授权（' + (st.pendingCode || '') + '）')
             return h('span', { style: { ...S.state, color: '#b45309' } }, '未登录')
@@ -212,6 +227,7 @@ window.__ModuleLoader__.load({
                     ),
                     h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
                       h('button', { type: 'button', style: S.btnLogin, onClick: () => startLogin(t) }, '授权登录'),
+                      h('button', { type: 'button', style: S.btnEdit, onClick: () => renew(t) }, '立即续期'),
                       h('button', { type: 'button', style: S.btnEdit, onClick: () => edit(t) }, '编辑'),
                       h('button', { type: 'button', style: S.btn, onClick: () => remove(t.name) }, '删除'),
                     ),

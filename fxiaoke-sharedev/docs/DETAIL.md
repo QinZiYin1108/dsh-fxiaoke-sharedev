@@ -33,10 +33,24 @@
 入口有三处：侧边栏页「授权登录」按钮、工具 `fxiaoke_sharedev ["auth","login"]`（返回链接+设备码）。
 若上次 CLI 崩溃残留 `~/.sharecrm-cli/session.lock`，登录前会按 pid 存活情况自动清理。
 
+## 令牌有效期与自动续期
+
+- `accessToken` 只有 **2 小时**（服务端固定 `expiresIn=7200`，不能申请更长的）。
+- 真正长期有效的是 `refreshToken`：续期时不轮换（服务端不回发新 refreshToken，旧值继续可用），
+  所以「过期」不等于要重新登录。
+- 续期有两条路，都已内建：
+  1. **CLI 按需续期**：`sharedev` 每个请求前判断 `tokenExpireAt`，过期就用 refreshToken 换新令牌并回写
+     `<工作区>/.sharedev/session.json`。
+  2. **插件保活**：插件启动后每 20 分钟巡检一次，任何会话剩余不足 30 分钟就主动续期（提前挡在过期之前），
+     页面也可手动点「立即续期」（`POST /api/fxiaoke/refresh`）。
+- 只有 refreshToken 本身失效（服务端回收/超期）才需要重新走一次「授权登录」。
+- 需要完全不依赖个人登录时，可用**企业自建应用证书**：`sharedev init --yes -e <EA> -d <域名> -c <证书>`（或 `sharedev config -c`），
+  走 `loginMethod: certificate` 通道；代价是 operation-center 的 `*-new` 命令只在设备登录（web）模式下启用。
+
 ## 数据存放
 
 - 客户项目清单：`~/.dsh/fxiaoke-sharedev/tenants.json`（未填工作区时自动分配到该目录下的 `workspaces/<项目名>`）。
-- 页面通过本机路由读写：`GET/POST /api/fxiaoke/tenants`、`POST /api/fxiaoke/login`、`GET /api/fxiaoke/login-status`（由插件的 `connection.fetch` 注册）。
+- 页面通过本机路由读写：`GET/POST /api/fxiaoke/tenants`、`POST /api/fxiaoke/login`、`GET /api/fxiaoke/login-status`、`POST /api/fxiaoke/refresh`（由插件的 `connection.fetch` 注册）。
 - 不走 profile 的 `cordis.patch.yml`：当前 Desktop 运行时重建 profile patch 会失败（`profile reload requires the root Include entry`），因此插件的配置写入一律改走独立文件。
 
 ## 安全约定
