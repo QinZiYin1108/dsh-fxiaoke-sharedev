@@ -88,7 +88,10 @@ async function resolveNode(ctx) {
 // 租户清单落在插件自己的数据目录，而不是 profile 的 cordis.patch.yml：当前 Desktop 运行时
 // 重建 profile patch 会失败（"profile reload requires the root Include entry"），
 // 走 configEditor/settings 的写入一律失败，因此改用独立 JSON 文件 + 本机 HTTP 路由供页面读写。
-const DATA_DIR = path.join(homedir(), '.dsh', 'fxiaoke-sharedev')
+// 数据目录：默认 ~/.dsh/fxiaoke-sharedev；设 FXIAOKE_DATA_DIR 可指向别处（隔离实例/测试用）。
+const DATA_DIR = process.env.FXIAOKE_DATA_DIR
+  ? path.resolve(process.env.FXIAOKE_DATA_DIR)
+  : path.join(homedir(), '.dsh', 'fxiaoke-sharedev')
 const DATA_FILE = path.join(DATA_DIR, 'tenants.json')
 const BOOT_LOG = path.join(DATA_DIR, 'boot.log')
 
