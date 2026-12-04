@@ -1,8 +1,29 @@
 {
-  "name": "@local/fxiaoke-sharedev",
+  "name": "dsh-fxiaoke-sharedev",
   "version": "0.1.0",
-  "private": true,
+  "description": "纷享销客 ShareDev 的 DeepSeek Harness（DSH）插件：让 AI 代理在多客户项目下查看/编辑对象、字段、布局、规则、APL 代码与审批流/BPM/OneFlow 工作流定义",
   "type": "module",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "fxiaoke",
+    "sharedev",
+    "crm",
+    "ai-agent"
+  ],
+  "homepage": "https://github.com/QinZiYin1108/dsh-fxiaoke-sharedev#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QinZiYin1108/dsh-fxiaoke-sharedev.git"
+  },
+  "bugs": {
+    "url": "https://github.com/QinZiYin1108/dsh-fxiaoke-sharedev/issues"
+  },
+  "author": "QinZiYin1108",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -23,6 +44,10 @@
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": "*"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "dsh": {
     "bundle": {

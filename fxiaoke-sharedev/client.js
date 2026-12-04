@@ -1,11 +1,11 @@
 /**
- * 纷享销客插件浏览器侧（@local/fxiaoke-sharedev）。
+ * 纷享销客插件浏览器侧（dsh-fxiaoke-sharedev）。
  * 在侧边栏注册「纷享销客」入口，点击后在右侧主栏打开客户项目管理页：
  * 手填客户 EA + SaaS 域名 + ShareDev 工作区，保存到插件自己的数据文件；
  * 并提供一键设备授权登录（Host 半通过 /api/fxiaoke/* 暴露）。
  */
 window.__ModuleLoader__.load({
-  id: '@local/fxiaoke-sharedev',
+  id: 'dsh-fxiaoke-sharedev',
   factory(require) {
     const React = require('react')
     const h = React.createElement

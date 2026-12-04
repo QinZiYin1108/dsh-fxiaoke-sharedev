@@ -1,5 +1,5 @@
 /**
- * 纷享销客 ShareDev 插件（@local/fxiaoke-sharedev）
+ * 纷享销客 ShareDev 插件（dsh-fxiaoke-sharedev）
  *
  * 封装纷享销客官方 ShareDev CLI，让 AI 代理在多租户（多客户项目）下查看/新建/编辑：
  *   - 对象、字段、布局、规则、选项集、全局变量、按钮（object-dev）
